@@ -3,20 +3,32 @@ name: Build Tasmota ESP32-S3 Webcam
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Neuestes Tasmota-Release ermitteln
+        id: tasmota
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh api repos/arendst/Tasmota/releases/latest --jq .tag_name)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Tasmota Release: $TAG"
+
       - name: Checkout eigenes Repo
         uses: actions/checkout@v4
         with:
           path: repo_config
 
-      - name: Checkout Tasmota Quellcode
+      - name: Checkout Tasmota Quellcode (Release)
         uses: actions/checkout@v4
         with:
           repository: arendst/Tasmota
-          ref: development
+          ref: ${{ steps.tasmota.outputs.tag }}
           path: tasmota_src
 
       - name: Override-Dateien kopieren
@@ -55,8 +67,20 @@ jobs:
       - name: Kompilierte Firmware als Artifact hochladen
         uses: actions/upload-artifact@v4
         with:
-          name: tasmota-esp32s3-webcam
+          name: tasmota-esp32s3-webcam-${{ steps.tasmota.outputs.tag }}
           path: |
             tasmota_src/build_output/firmware/*.bin
             tasmota_src/.pio/build/tasmota32s3-webcam/firmware.bin
           if-no-files-found: error
+
+      - name: Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tasmota.outputs.tag }}-s3cam-${{ github.run_number }}
+          name: Tasmota ${{ steps.tasmota.outputs.tag }} ESP32-S3 Webcam (Build ${{ github.run_number }})
+          body: |
+            Gebaut aus arendst/Tasmota, Release ${{ steps.tasmota.outputs.tag }}.
+            - `*.factory.bin`: für das erste Flashen per USB (Offset 0x0)
+            - `*.bin`: für OTA-Updates
+          files: |
+            tasmota_src/build_output/firmware/*.bin
