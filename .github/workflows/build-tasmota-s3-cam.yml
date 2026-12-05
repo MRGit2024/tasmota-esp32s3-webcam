@@ -16,34 +16,47 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: arendst/Tasmota
-          ref: master
+          ref: development
           path: tasmota_src
 
       - name: Override-Dateien kopieren
         run: |
           cp repo_config/tasmota/user_config_override.h tasmota_src/tasmota/user_config_override.h
-          if [ -f repo_config/tasmota/platformio_override.ini ]; then
-            cp repo_config/tasmota/platformio_override.ini tasmota_src/platformio_override.ini
-          fi
+          cp repo_config/tasmota/platformio_override.ini tasmota_src/platformio_override.ini
 
-      - name: Python & PlatformIO einrichten
+      - name: Python einrichten
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: "pip"
 
       - name: PlatformIO installieren
+        run: pip install --upgrade pip platformio
+
+      - name: Konfiguration prüfen
+        working-directory: tasmota_src
         run: |
-          pip install --upgrade pip platformio
+          echo "=== platformio_override.ini ==="
+          cat platformio_override.ini
+          echo "=== user_config_override.h ==="
+          cat tasmota/user_config_override.h
+          echo "=== Verfügbare Environments ==="
+          pio project config | grep -E "^\[env:" || true
 
       - name: Firmware für ESP32-S3 kompilieren
         working-directory: tasmota_src
+        run: pio run -e tasmota32s3-webcam
+
+      - name: Firmware-Dateien auflisten
         run: |
-          pio run -e tasmota32s3
+          find tasmota_src/build_output -name "*.bin" || true
+          find tasmota_src/.pio/build -name "firmware*.bin" || true
 
       - name: Kompilierte Firmware als Artifact hochladen
         uses: actions/upload-artifact@v4
         with:
           name: tasmota-esp32s3-webcam
-          path: tasmota_src/.pio/build/tasmota32s3/firmware.bin
+          path: |
+            tasmota_src/build_output/firmware/*.bin
+            tasmota_src/.pio/build/tasmota32s3-webcam/firmware.bin
           if-no-files-found: error
