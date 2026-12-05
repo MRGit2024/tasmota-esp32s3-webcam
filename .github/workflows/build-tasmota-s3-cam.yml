@@ -1,0 +1,49 @@
+name: Build Tasmota ESP32-S3 Webcam
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout eigenes Repo
+        uses: actions/checkout@v4
+        with:
+          path: repo_config
+
+      - name: Checkout Tasmota Quellcode
+        uses: actions/checkout@v4
+        with:
+          repository: arendst/Tasmota
+          ref: master
+          path: tasmota_src
+
+      - name: Override-Dateien kopieren
+        run: |
+          cp repo_config/tasmota/user_config_override.h tasmota_src/tasmota/user_config_override.h
+          if [ -f repo_config/tasmota/platformio_override.ini ]; then
+            cp repo_config/tasmota/platformio_override.ini tasmota_src/platformio_override.ini
+          fi
+
+      - name: Python & PlatformIO einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: PlatformIO installieren
+        run: |
+          pip install --upgrade pip platformio
+
+      - name: Firmware für ESP32-S3 kompilieren
+        working-directory: tasmota_src
+        run: |
+          pio run -e tasmota32s3
+
+      - name: Kompilierte Firmware als Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasmota-esp32s3-webcam
+          path: tasmota_src/.pio/build/tasmota32s3/firmware.bin
+          if-no-files-found: error
