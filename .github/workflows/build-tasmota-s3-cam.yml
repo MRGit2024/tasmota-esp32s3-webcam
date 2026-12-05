@@ -2,6 +2,13 @@ name: Build Tasmota ESP32-S3 Webcam
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Build erzwingen, auch wenn es das Release schon gibt"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 6 * * *"   # täglich 06:00 UTC
 
 permissions:
   contents: write
@@ -10,76 +17,82 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Neuestes Tasmota-Release ermitteln
-        id: tasmota
+      - name: Prüfen, ob ein neues Tasmota-Release vorliegt
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
         run: |
           TAG=$(gh api repos/arendst/Tasmota/releases/latest --jq .tag_name)
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Tasmota Release: $TAG"
+          echo "Neuestes Tasmota-Release: $TAG"
+          if gh release view "${TAG}-s3cam" --repo "${{ github.repository }}" >/dev/null 2>&1 && [ "$FORCE" != "true" ]; then
+            echo "Release ${TAG}-s3cam existiert schon, nichts zu tun."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Checkout eigenes Repo
+        if: steps.check.outputs.build == 'true'
         uses: actions/checkout@v4
         with:
           path: repo_config
 
       - name: Checkout Tasmota Quellcode (Release)
+        if: steps.check.outputs.build == 'true'
         uses: actions/checkout@v4
         with:
           repository: arendst/Tasmota
-          ref: ${{ steps.tasmota.outputs.tag }}
+          ref: ${{ steps.check.outputs.tag }}
           path: tasmota_src
 
       - name: Override-Dateien kopieren
+        if: steps.check.outputs.build == 'true'
         run: |
           cp repo_config/tasmota/user_config_override.h tasmota_src/tasmota/user_config_override.h
           cp repo_config/tasmota/platformio_override.ini tasmota_src/platformio_override.ini
 
       - name: Python einrichten
+        if: steps.check.outputs.build == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: "pip"
 
       - name: PlatformIO installieren
+        if: steps.check.outputs.build == 'true'
         run: pip install --upgrade pip platformio
 
-      - name: Konfiguration prüfen
-        working-directory: tasmota_src
-        run: |
-          echo "=== platformio_override.ini ==="
-          cat platformio_override.ini
-          echo "=== user_config_override.h ==="
-          cat tasmota/user_config_override.h
-          echo "=== Verfügbare Environments ==="
-          pio project config | grep -E "^\[env:" || true
-
       - name: Firmware für ESP32-S3 kompilieren
+        if: steps.check.outputs.build == 'true'
         working-directory: tasmota_src
         run: pio run -e tasmota32s3-webcam
 
       - name: Firmware-Dateien auflisten
+        if: steps.check.outputs.build == 'true'
         run: |
           find tasmota_src/build_output -name "*.bin" || true
           find tasmota_src/.pio/build -name "firmware*.bin" || true
 
       - name: Kompilierte Firmware als Artifact hochladen
+        if: steps.check.outputs.build == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: tasmota-esp32s3-webcam-${{ steps.tasmota.outputs.tag }}
+          name: tasmota-esp32s3-webcam-${{ steps.check.outputs.tag }}
           path: |
             tasmota_src/build_output/firmware/*.bin
             tasmota_src/.pio/build/tasmota32s3-webcam/firmware.bin
           if-no-files-found: error
 
       - name: Release erstellen
+        if: steps.check.outputs.build == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tasmota.outputs.tag }}-s3cam-${{ github.run_number }}
-          name: Tasmota ${{ steps.tasmota.outputs.tag }} ESP32-S3 Webcam (Build ${{ github.run_number }})
+          tag_name: ${{ steps.check.outputs.tag }}-s3cam
+          name: Tasmota ${{ steps.check.outputs.tag }} ESP32-S3 Webcam
           body: |
-            Gebaut aus arendst/Tasmota, Release ${{ steps.tasmota.outputs.tag }}.
+            Automatisch gebaut aus arendst/Tasmota, Release ${{ steps.check.outputs.tag }}.
             - `*.factory.bin`: für das erste Flashen per USB (Offset 0x0)
             - `*.bin`: für OTA-Updates
           files: |
